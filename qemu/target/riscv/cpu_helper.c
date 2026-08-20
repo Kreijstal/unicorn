@@ -825,6 +825,34 @@ bool riscv_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
  * Adapted from Spike's processor_t::take_trap.
  *
  */
+static bool riscv_cpu_exception_has_tval(target_ulong cause)
+{
+    switch (cause) {
+    case RISCV_EXCP_INST_GUEST_PAGE_FAULT:
+    case RISCV_EXCP_LOAD_GUEST_ACCESS_FAULT:
+    case RISCV_EXCP_STORE_GUEST_AMO_ACCESS_FAULT:
+    case RISCV_EXCP_INST_ADDR_MIS:
+    case RISCV_EXCP_INST_ACCESS_FAULT:
+    case RISCV_EXCP_LOAD_ADDR_MIS:
+    case RISCV_EXCP_STORE_AMO_ADDR_MIS:
+    case RISCV_EXCP_LOAD_ACCESS_FAULT:
+    case RISCV_EXCP_STORE_AMO_ACCESS_FAULT:
+    case RISCV_EXCP_INST_PAGE_FAULT:
+    case RISCV_EXCP_LOAD_PAGE_FAULT:
+    case RISCV_EXCP_STORE_PAGE_FAULT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void riscv_cpu_prepare_exception_tval(CPURISCVState *env, uint32_t cause)
+{
+    if (riscv_cpu_exception_has_tval(cause)) {
+        env->mbadaddr = env->badaddr;
+    }
+}
+
 void riscv_cpu_do_interrupt(CPUState *cs)
 {
     RISCVCPU *cpu = RISCV_CPU(cs);
@@ -844,25 +872,13 @@ void riscv_cpu_do_interrupt(CPUState *cs)
 
     if (!async) {
         /* set tval to badaddr for traps with address information */
-        switch (cause) {
-        case RISCV_EXCP_INST_GUEST_PAGE_FAULT:
-        case RISCV_EXCP_LOAD_GUEST_ACCESS_FAULT:
-        case RISCV_EXCP_STORE_GUEST_AMO_ACCESS_FAULT:
-            force_hs_execp = true;
-            /* fallthrough */
-        case RISCV_EXCP_INST_ADDR_MIS:
-        case RISCV_EXCP_INST_ACCESS_FAULT:
-        case RISCV_EXCP_LOAD_ADDR_MIS:
-        case RISCV_EXCP_STORE_AMO_ADDR_MIS:
-        case RISCV_EXCP_LOAD_ACCESS_FAULT:
-        case RISCV_EXCP_STORE_AMO_ACCESS_FAULT:
-        case RISCV_EXCP_INST_PAGE_FAULT:
-        case RISCV_EXCP_LOAD_PAGE_FAULT:
-        case RISCV_EXCP_STORE_PAGE_FAULT:
+        if (riscv_cpu_exception_has_tval(cause)) {
             tval = env->badaddr;
-            break;
-        default:
-            break;
+        }
+        if (cause == RISCV_EXCP_INST_GUEST_PAGE_FAULT ||
+            cause == RISCV_EXCP_LOAD_GUEST_ACCESS_FAULT ||
+            cause == RISCV_EXCP_STORE_GUEST_AMO_ACCESS_FAULT) {
+            force_hs_execp = true;
         }
         /* ecall is dispatched as one cause so translate based on mode */
         if (cause == RISCV_EXCP_U_ECALL) {
