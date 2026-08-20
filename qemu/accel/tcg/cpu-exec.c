@@ -392,7 +392,12 @@ static inline bool cpu_handle_exception(CPUState *cpu, int *ret)
 #endif
 #if defined(TARGET_RISCV)
         CPURISCVState *env = &(RISCV_CPU(uc->cpu)->env);
-        env->pc += 4;
+        int riscv_hook_exception = cpu->exception_index;
+        if (uc->architectural_exceptions) {
+            riscv_cpu_do_interrupt(cpu);
+        } else {
+            env->pc += 4;
+        }
 #endif
 #if defined(TARGET_SPARC)
         CPUSPARCState *env = &(SPARC_CPU(uc->cpu)->env);
@@ -409,7 +414,13 @@ static inline bool cpu_handle_exception(CPUState *cpu, int *ret)
             if (hook->to_delete) {
                 continue;
             }
-            JIT_CALLBACK_GUARD(((uc_cb_hookintr_t)hook->callback)(uc, cpu->exception_index, hook->user_data));
+            JIT_CALLBACK_GUARD(((uc_cb_hookintr_t)hook->callback)(uc,
+#if defined(TARGET_RISCV)
+                                riscv_hook_exception,
+#else
+                                cpu->exception_index,
+#endif
+                                hook->user_data));
             catched = true;
         }
         // Unicorn: If un-catched interrupt, stop executions.
